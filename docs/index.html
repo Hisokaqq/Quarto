@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quarto — Private On-Device Neural Reader for macOS</title>
+  <meta
+    name="description"
+    content="Quarto is a native macOS neural reader for PDF, EPUB, Markdown, and text. 100% on-device speech synthesis with Core ML and Apple Neural Engine."
+  />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #faf8f4;
+      --surface: #ffffff;
+      --ink: #24211d;
+      --muted: #6b655d;
+      --border: #e5dfd5;
+      --accent: #3d5a73;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #1e1c18;
+        --surface: #27241f;
+        --ink: #ece7df;
+        --muted: #a8a095;
+        --border: #3a352e;
+        --accent: #8fb4d4;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 2rem;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+      line-height: 1.6;
+    }
+
+    main {
+      width: 100%;
+      max-width: 38rem;
+      padding: 2.5rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+    }
+
+    .eyebrow {
+      margin: 0 0 0.5rem;
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    h1 {
+      margin: 0 0 0.75rem;
+      font-family: "New York", Georgia, "Times New Roman", serif;
+      font-size: 2.25rem;
+      font-weight: 600;
+      line-height: 1.15;
+    }
+
+    p {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin-top: 1.75rem;
+    }
+
+    a {
+      display: inline-block;
+      padding: 0.6rem 1rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-size: 0.92rem;
+      font-weight: 500;
+    }
+
+    .primary {
+      background: var(--ink);
+      color: var(--bg);
+    }
+
+    .secondary {
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+
+    footer {
+      margin-top: 1.75rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">macOS &middot; Apple Silicon &middot; Open Source</p>
+    <h1>Quarto</h1>
+    <p>
+      Private, 100% on-device neural reading for PDF, EPUB, Markdown, and plain text on macOS.
+      Powered by Core ML, Apple Neural Engine, and offline Apple Vision OCR.
+    </p>
+    <p>
+      The full Quarto website is coming soon. In the meantime, you can explore the source code
+      or check GitHub Releases for macOS builds.
+    </p>
+    <div class="actions">
+      <a class="primary" href="https://github.com/Hisokaqq/Quarto">View on GitHub</a>
+      <a class="secondary" href="https://github.com/Hisokaqq/Quarto/releases">Releases</a>
+    </div>
+    <footer>
+      Documents and synthesized audio stay strictly on your Mac.
+    </footer>
+  </main>
+</body>
+</html>

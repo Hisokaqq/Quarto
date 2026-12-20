@@ -1,0 +1,51 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Xcode & SwiftPM build artifacts
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcarchive
+*.xcarchive/
+*.dSYM
+*.dSYM.zip
+*.ipa
+*.hmap
+*.moved-aside
+*.xccheckout
+*.xcscmblueprint
+
+# Xcode user-specific state
+xcuserdata/
+*.xcuserdata/
+*.xcuserstate
+
+# Packaging & release archives
+*.zip
+*.dmg
+*.pkg
+
+# Downloaded TTS & Core ML models (fetched on demand at runtime)
+/Models/
+kokoro-models/
+supertonic-models/
+*.mlmodel
+*.mlmodelc/
+*.mlpackage/
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.bin
+*.gguf
+
+# Unused legacy project stub
+Untitled Project.xcodeproj/
+
+# Local AI / editor tooling
+skills/
+.agents/
