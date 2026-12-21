@@ -1,0 +1,163 @@
+name: Build & Release macOS App
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "docs/**"
+      - "README.md"
+      - "LICENSE*"
+      - ".gitignore"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build & Release Quarto (arm64)
+    runs-on: xcode-27
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select Xcode 27
+        run: |
+          if [ -d "/Applications/Xcode_27.3.app/Contents/Developer" ]; then
+            sudo xcode-select -s "/Applications/Xcode_27.3.app/Contents/Developer"
+          else
+            LATEST_XCODE="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            if [ -n "$LATEST_XCODE" ]; then
+              sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/SourcePackages
+          key: spm-${{ runner.os }}-${{ hashFiles('Quarto.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/FluidAudioTTS/Package.swift') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
+      - name: Build Quarto (Release, ad-hoc signed)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Quarto.xcodeproj \
+            -scheme Quarto \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            -derivedDataPath "${RUNNER_TEMP}/DerivedData" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/SourcePackages" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="-" \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            build
+
+          APP_PATH="${RUNNER_TEMP}/DerivedData/Build/Products/Release/Quarto.app"
+          test -d "$APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+
+      - name: Package DMG, ZIP, and checksums
+        id: package
+        run: |
+          set -euo pipefail
+          APP_PATH="${RUNNER_TEMP}/DerivedData/Build/Products/Release/Quarto.app"
+          DIST_DIR="${RUNNER_TEMP}/dist"
+          DMG_STAGE="${RUNNER_TEMP}/dmg-stage"
+
+          rm -rf "$DIST_DIR" "$DMG_STAGE"
+          mkdir -p "$DIST_DIR" "$DMG_STAGE"
+
+          MARKETING_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Contents/Info.plist" 2>/dev/null || echo '1.0')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG_NAME="v${MARKETING_VERSION}.${GITHUB_RUN_NUMBER}"
+          RELEASE_TITLE="Quarto ${TAG_NAME} (${SHORT_SHA})"
+          DMG_NAME="Quarto-${TAG_NAME}-macOS-arm64.dmg"
+          ZIP_NAME="Quarto-${TAG_NAME}-macOS-arm64.zip"
+
+          # Create ZIP archive preserving resource forks and bundle structure
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "${DIST_DIR}/${ZIP_NAME}"
+
+          # Create compressed DMG with Applications drag-and-drop symlink
+          cp -R "$APP_PATH" "${DMG_STAGE}/Quarto.app"
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create \
+            -volname "Quarto" \
+            -srcfolder "$DMG_STAGE" \
+            -ov \
+            -format UDZO \
+            -imagekey zlib-level=9 \
+            "${DIST_DIR}/${DMG_NAME}"
+
+          # Generate SHA-256 checksums
+          (
+            cd "$DIST_DIR"
+            shasum -a 256 "$DMG_NAME" "$ZIP_NAME" > SHA256SUMS.txt
+          )
+
+          {
+            echo "tag_name=${TAG_NAME}"
+            echo "release_title=${RELEASE_TITLE}"
+            echo "short_sha=${SHORT_SHA}"
+            echo "dmg_path=${DIST_DIR}/${DMG_NAME}"
+            echo "zip_path=${DIST_DIR}/${ZIP_NAME}"
+            echo "checksums_path=${DIST_DIR}/SHA256SUMS.txt"
+          } >> "$GITHUB_OUTPUT"
+
+          ls -lh "$DIST_DIR"
+          cat "${DIST_DIR}/SHA256SUMS.txt"
+
+      - name: Prepare release notes
+        run: |
+          set -euo pipefail
+          CHECKSUMS="$(cat "${{ steps.package.outputs.checksums_path }}")"
+          cat <<EOF > "${RUNNER_TEMP}/release-notes.md"
+          Automated macOS (Apple Silicon) build from commit \`${{ steps.package.outputs.short_sha }}\`.
+
+          ### Requirements
+          - **macOS 26** or later on **Apple Silicon** (M1 or newer)
+          - Local neural TTS models (**Kokoro-82M** and **Supertonic-3**) download on demand inside **Settings → Models** (not bundled in the app).
+
+          ### First-Launch Note (Ad-Hoc Signed Build)
+          This build is ad-hoc signed rather than notarized with a paid Apple Developer ID. If macOS Gatekeeper blocks opening **Quarto.app**, drag it to \`/Applications\` and run:
+          \`\`\`bash
+          xattr -dr com.apple.quarantine /Applications/Quarto.app
+          \`\`\`
+          Or right-click **Quarto.app** → **Open** (or allow it under **System Settings → Privacy & Security**).
+
+          ### SHA-256 Checksums
+          \`\`\`
+          ${CHECKSUMS}
+          \`\`\`
+          EOF
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ steps.package.outputs.tag_name }}" \
+            "${{ steps.package.outputs.dmg_path }}" \
+            "${{ steps.package.outputs.zip_path }}" \
+            "${{ steps.package.outputs.checksums_path }}" \
+            --target "${{ github.sha }}" \
+            --title "${{ steps.package.outputs.release_title }}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md" \
+            --generate-notes
