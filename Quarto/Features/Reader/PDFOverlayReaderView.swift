@@ -106,10 +106,42 @@ struct PDFOverlayReaderView: View {
         )
         .background(ReaderTheme.background)
         .ignoresSafeArea(.container, edges: .bottom)
+        .clipped()
     }
 }
 
 // MARK: - AppKit PDFView Bridge
+
+/// Clipping host container for `InteractivePDFView`, `PDFPaperToneOverlayView`, and `PDFHighlightOverlayView`
+/// that strictly enforces `clipsToBounds = true` and `layer?.masksToBounds = true` across layout updates.
+@MainActor
+private final class ClippedPDFContainerView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        enforceClipping()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        enforceClipping()
+    }
+
+    override func layout() {
+        super.layout()
+        enforceClipping()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        enforceClipping()
+    }
+
+    private func enforceClipping() {
+        clipsToBounds = true
+        wantsLayer = true
+        layer?.masksToBounds = true
+    }
+}
 
 /// Custom `PDFView` subclass that detects single-click word taps (while leaving drag text-selection intact)
 /// and reports manual scroll wheel gestures to pause auto-scroll.
@@ -240,11 +272,13 @@ private struct PDFKitRepresentableView: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSView {
-        let container = NSView(frame: .zero)
-        container.wantsLayer = true
+        let container = ClippedPDFContainerView(frame: .zero)
 
         let pdfView = InteractivePDFView(frame: container.bounds)
         pdfView.autoresizingMask = [.width, .height]
+        pdfView.clipsToBounds = true
+        pdfView.wantsLayer = true
+        pdfView.layer?.masksToBounds = true
         pdfView.displayMode = .singlePageContinuous
         pdfView.displayDirection = .vertical
         pdfView.displaysPageBreaks = true
@@ -262,11 +296,15 @@ private struct PDFKitRepresentableView: NSViewRepresentable {
 
         let paperToneView = PDFPaperToneOverlayView(frame: container.bounds)
         paperToneView.autoresizingMask = [.width, .height]
+        paperToneView.clipsToBounds = true
+        paperToneView.layer?.masksToBounds = true
         paperToneView.pdfView = pdfView
         paperToneView.paperTone = paperTone
 
         let overlayView = PDFHighlightOverlayView(frame: container.bounds)
         overlayView.autoresizingMask = [.width, .height]
+        overlayView.clipsToBounds = true
+        overlayView.layer?.masksToBounds = true
         overlayView.pdfView = pdfView
 
         container.addSubview(pdfView)
@@ -278,6 +316,9 @@ private struct PDFKitRepresentableView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        nsView.clipsToBounds = true
+        nsView.layer?.masksToBounds = true
+
         let coordinator = context.coordinator
         if coordinator.indexedPDF != indexedPDF {
             coordinator.indexedPDF = indexedPDF
@@ -293,6 +334,8 @@ private struct PDFKitRepresentableView: NSViewRepresentable {
               let paperToneView = coordinator.paperToneView,
               let overlayView = coordinator.overlayView else { return }
 
+        pdfView.clipsToBounds = true
+        pdfView.layer?.masksToBounds = true
         pdfView.backgroundColor = ReaderTheme.AppKitColors.deskBackground
 
         if pdfView.document !== pdfDocument {

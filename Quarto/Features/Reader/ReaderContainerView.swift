@@ -32,10 +32,12 @@ struct ReaderContainerView: View {
     var body: some View {
         VStack(spacing: 0) {
             unifiedTopBar
+                .zIndex(2)
 
             Rectangle()
                 .fill(ReaderTheme.outlineVariant)
                 .frame(height: 1)
+                .zIndex(2)
 
             if viewModel.isViewingPDF && showsDetailDocument {
                 PDFOCRBannerView(
@@ -52,6 +54,7 @@ struct ReaderContainerView: View {
                     onCancelScan: { viewModel.cancelOCRScan() },
                     onDismissSplitTip: { viewModel.dismissSplitTextTipForCurrentPage() }
                 )
+                .zIndex(1)
             }
 
             if viewModel.isSearchBarPresented && showsDetailDocument && !viewModel.chunks.isEmpty {
@@ -74,10 +77,12 @@ struct ReaderContainerView: View {
                     onClose: { viewModel.dismissSearchBar() }
                 )
                 .transition(.move(edge: .top).combined(with: .opacity))
+                .zIndex(1)
             }
 
             ZStack {
                 readerContent
+                    .clipped()
 
                 if let selection = activePDFSelection, viewModel.isViewingPDF, showsDetailDocument {
                     let isSelectionBookmarked = viewModel.activeDocumentBookmarks.contains {
@@ -164,6 +169,8 @@ struct ReaderContainerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .zIndex(0)
         }
         .animation(.snappy(duration: 0.2), value: viewModel.inlineErrorMessage)
         .animation(.snappy(duration: 0.2), value: viewModel.showAccessibilityPermissionBanner)

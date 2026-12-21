@@ -33,12 +33,26 @@ enum PDFPaperTone: String, CaseIterable, Identifiable, Sendable, Hashable {
         }
     }
 
-    /// Exact RGB tint multiplied over rendered PDF pages (`nil` for `.original`).
+    /// Exact RGB target tint for rendered PDF pages (`nil` for `.original`).
     var overlayNSColor: NSColor? {
         switch self {
         case .original: nil
         case .warmSepia: ReaderTheme.nsColor(hex: 0xEFE5CF)
         case .dimmed: ReaderTheme.nsColor(hex: 0xD8D4CC)
+        }
+    }
+
+    /// Standard source-over alpha tint matching `overlayNSColor` on white paper
+    /// (`#EFE5CF` for Warm Sepia, `#D8D4CC` for Dimmed) with minimum opacity so dark ink
+    /// stays high-contrast without requiring a Core Image `CALayer.compositingFilter`.
+    var overlayTintNSColor: NSColor? {
+        switch self {
+        case .original:
+            nil
+        case .warmSepia:
+            NSColor(srgbRed: 170.0 / 255.0, green: 117.0 / 255.0, blue: 0.0, alpha: 48.0 / 255.0)
+        case .dimmed:
+            NSColor(srgbRed: 60.0 / 255.0, green: 40.0 / 255.0, blue: 0.0, alpha: 51.0 / 255.0)
         }
     }
 }

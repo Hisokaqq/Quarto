@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import PDFKit
@@ -292,5 +293,56 @@ struct PDFWordMappingTests {
         context.closePDF()
 
         return data as Data
+    }
+
+    @Test("PDFPaperToneOverlayView strictly clips scrolled 143% page rects to viewport without Core Image compositing filter")
+    @MainActor
+    func paperToneOverlayBoundsAndClipping() throws {
+        let viewport = CGRect(x: 0, y: 0, width: 964, height: 768)
+        // Simulated 143% zoomed US Letter page scrolled down so top extends 240pt above the top toolbar edge.
+        let scrolledPageRect = CGRect(x: 56, y: -96, width: 852, height: 1104)
+        let offscreenPageRect = CGRect(x: 56, y: 800, width: 852, height: 1104)
+
+        let clipped = PDFPaperToneOverlayView.clippedPageRects(
+            [scrolledPageRect, offscreenPageRect],
+            to: viewport
+        )
+        #expect(clipped.count == 1)
+        let rect = try #require(clipped.first)
+        #expect(rect.minX == 56)
+        #expect(rect.width == 852)
+        #expect(rect.minY >= viewport.minY)
+        #expect(rect.maxY <= viewport.maxY)
+        #expect(viewport.contains(rect))
+
+        // Overlay view must enforce bounds clipping and never attach a CALayer compositingFilter.
+        let overlay = PDFPaperToneOverlayView(frame: viewport)
+        #expect(overlay.clipsToBounds)
+        #expect(overlay.layer?.masksToBounds == true)
+        #expect(overlay.layer?.compositingFilter == nil)
+        #expect(overlay.isHidden)
+
+        for tone in [PDFPaperTone.warmSepia, .dimmed] {
+            overlay.paperTone = tone
+            #expect(!overlay.isHidden)
+            #expect(overlay.clipsToBounds)
+            #expect(overlay.layer?.masksToBounds == true)
+            #expect(overlay.layer?.compositingFilter == nil)
+
+            // Verify source-over alpha tint matches target RGB on white paper (#EFE5CF / #D8D4CC).
+            let tint = try #require(tone.overlayTintNSColor?.usingColorSpace(.sRGB))
+            let target = try #require(tone.overlayNSColor?.usingColorSpace(.sRGB))
+            let a = tint.alphaComponent
+            let outR = tint.redComponent * a + (1 - a)
+            let outG = tint.greenComponent * a + (1 - a)
+            let outB = tint.blueComponent * a + (1 - a)
+            #expect(abs(outR - target.redComponent) < 0.005)
+            #expect(abs(outG - target.greenComponent) < 0.005)
+            #expect(abs(outB - target.blueComponent) < 0.005)
+        }
+
+        overlay.paperTone = .original
+        #expect(overlay.isHidden)
+        #expect(PDFPaperTone.original.overlayTintNSColor == nil)
     }
 }

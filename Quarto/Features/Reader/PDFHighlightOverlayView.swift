@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import PDFKit
 
 /// Transparent, non-destructive AppKit overlay positioned over `PDFView` that renders:
@@ -76,13 +75,18 @@ final class PDFHighlightOverlayView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.clear.cgColor
+        configureLayer()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        configureLayer()
+    }
+
+    private func configureLayer() {
+        clipsToBounds = true
         wantsLayer = true
+        layer?.masksToBounds = true
         layer?.backgroundColor = NSColor.clear.cgColor
     }
 
@@ -99,6 +103,10 @@ final class PDFHighlightOverlayView: NSView {
 
         let visiblePageIndices = Set(pdfView.visiblePages.map { document.index(for: $0) })
         guard !visiblePageIndices.isEmpty else { return }
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: bounds)
 
         // 1. Subtle lookahead / processing chunk indicator (optional, toggleable).
         if showProcessingCue, !processingChunkSpans.isEmpty {
@@ -393,9 +401,10 @@ final class PDFHighlightOverlayView: NSView {
     }
 }
 
-/// Non-destructive multiply-blend overlay positioned between `PDFView` and `PDFHighlightOverlayView`
-/// that applies an optional Warm Sepia (`#EFE5CF`) or Dimmed (`#D8D4CC`) tint strictly to rendered
-/// PDF page bounds while leaving the surrounding warm desk untouched and passing all pointer events through.
+/// Non-destructive, strictly bounded paper-tone tint overlay positioned between `PDFView`
+/// and `PDFHighlightOverlayView` that applies an optional Warm Sepia (`#EFE5CF`) or Dimmed (`#D8D4CC`)
+/// tint strictly to visible PDF page rects inside the clipped viewport while leaving the surrounding
+/// warm desk, scrollbars, sidebar, and top toolbar untouched and passing all pointer events through.
 @MainActor
 final class PDFPaperToneOverlayView: NSView {
     weak var pdfView: PDFView?
@@ -420,10 +429,20 @@ final class PDFPaperToneOverlayView: NSView {
     }
 
     private func configureLayer() {
+        clipsToBounds = true
         wantsLayer = true
+        layer?.masksToBounds = true
         layer?.backgroundColor = NSColor.clear.cgColor
-        layer?.compositingFilter = CIFilter(name: "CIMultiplyBlendMode")
-        isHidden = true
+        // Avoid `CALayer.compositingFilter = CIFilter(...)`: on macOS Retina + SwiftUI hosting
+        // views, Core Image layer compositing filters can mis-scale and bleed past container bounds.
+        layer?.compositingFilter = nil
+        isHidden = (paperTone == .original)
+    }
+
+    override func layout() {
+        super.layout()
+        clipsToBounds = true
+        layer?.masksToBounds = true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -432,8 +451,48 @@ final class PDFPaperToneOverlayView: NSView {
 
     override var isOpaque: Bool { false }
 
+    /// Intersects candidate PDF page rects (in overlay coordinates) with `viewportBounds` so tinted
+    /// fills never widen past page bounds or overflow above/below/outside the clipped reader pane.
+    static func clippedPageRects(_ pageRects: [CGRect], to viewportBounds: CGRect) -> [CGRect] {
+        guard !viewportBounds.isNull, !viewportBounds.isEmpty else { return [] }
+        return pageRects.compactMap { rect in
+            guard !rect.isNull, !rect.isEmpty else { return nil }
+            let clipped = rect.intersection(viewportBounds)
+            guard !clipped.isNull, !clipped.isEmpty else { return nil }
+            return clipped
+        }
+    }
+
+    private func visibleViewportClipRect(for pdfView: PDFView) -> CGRect {
+        let baseBounds = bounds
+        guard !baseBounds.isEmpty else { return .zero }
+
+        // Restrict drawing to the PDF scroll view's content clip view when present so classic
+        // scrollbars stay untinted and nothing ever extends outside the PDF viewport.
+        if let scrollView = Self.findEnclosingScrollView(in: pdfView) {
+            let clipRectInSelf = convert(scrollView.contentView.bounds, from: scrollView.contentView)
+            let intersected = baseBounds.intersection(clipRectInSelf)
+            if !intersected.isNull && !intersected.isEmpty {
+                return intersected
+            }
+        }
+        return baseBounds
+    }
+
+    private static func findEnclosingScrollView(in pdfView: PDFView) -> NSScrollView? {
+        if let direct = pdfView.subviews.first(where: { $0 is NSScrollView }) as? NSScrollView {
+            return direct
+        }
+        for subview in pdfView.subviews {
+            if let nested = subview.subviews.first(where: { $0 is NSScrollView }) as? NSScrollView {
+                return nested
+            }
+        }
+        return nil
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard let tintColor = paperTone.overlayNSColor,
+        guard let tintColor = paperTone.overlayTintNSColor,
               let pdfView,
               let context = NSGraphicsContext.current?.cgContext else {
             return
@@ -442,15 +501,24 @@ final class PDFPaperToneOverlayView: NSView {
         let visiblePages = pdfView.visiblePages
         guard !visiblePages.isEmpty else { return }
 
-        context.saveGState()
-        context.setFillColor(tintColor.cgColor)
-        for page in visiblePages {
-            let pageBounds = page.bounds(for: .cropBox)
-            guard !pageBounds.isEmpty else { continue }
+        let viewportClip = visibleViewportClipRect(for: pdfView)
+        guard !viewportClip.isEmpty else { return }
+
+        let pageRects: [CGRect] = visiblePages.compactMap { page in
+            let pageBounds = page.bounds(for: pdfView.displayBox)
+            guard !pageBounds.isEmpty else { return nil }
             let rectInPDFView = pdfView.convert(pageBounds, from: page)
-            let rectInSelf = convert(rectInPDFView, from: pdfView)
-            context.fill(rectInSelf)
+            return convert(rectInPDFView, from: pdfView)
         }
-        context.restoreGState()
+        let clippedRects = Self.clippedPageRects(pageRects, to: viewportClip)
+        guard !clippedRects.isEmpty else { return }
+
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: viewportClip)
+        context.setFillColor(tintColor.cgColor)
+        for rect in clippedRects {
+            context.fill(rect)
+        }
     }
 }
